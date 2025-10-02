@@ -14,7 +14,7 @@ build:
 		docker create --name bxfzipcont ubuntu-$$version; \
 		docker cp bxfzipcont:/app/dist/bxfzip ./bin/bxfzip-ubuntu-$$version\_amd64; \
 		docker rm -f bxfzipcont; \
-		gzip -9 bin/bxfzip-ubuntu-$$version\_amd64; \
+		gzip -9 -f bin/bxfzip-ubuntu-$$version\_amd64; \
 		#rm bin/bxfzip-ubuntu-$$version\_amd64; \
 	done
 
@@ -26,7 +26,7 @@ build:
 		docker create --name bxfzipcont debian-$$version; \
 		docker cp bxfzipcont:/app/dist/bxfzip ./bin/bxfzip-debian-$$version\_amd64; \
 		docker rm -f bxfzipcont; \
-		gzip -9 bin/bxfzip-debian-$$version\_amd64; \
+		gzip -9 -f bin/bxfzip-debian-$$version\_amd64; \
 		#rm bin/bxfzip-debian-$$version\_amd64; \
 	done
 
