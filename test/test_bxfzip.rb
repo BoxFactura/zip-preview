@@ -1,6 +1,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require 'fileutils'
+require 'securerandom'
 
 class TestBxfzip < Minitest::Test
   def setup
