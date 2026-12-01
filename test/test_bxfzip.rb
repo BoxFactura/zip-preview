@@ -40,6 +40,19 @@ class TestBxfzip < Minitest::Test
     dir
   end
 
+  # A copy of the launcher that hasn't unpacked its binary yet, like a new install.
+  def fresh_launcher
+    bin = File.join(@test_dir, 'bin')
+    FileUtils.mkdir_p(bin)
+    FileUtils.cp(@bxfzip_bin, bin)
+    Dir[File.expand_path('../bin/*.gz', __dir__)].each { |gz| File.symlink(gz, File.join(bin, File.basename(gz))) }
+    File.join(bin, 'bxfzip')
+  end
+
+  def unpacked_files(launcher)
+    (Dir["#{launcher}-*"] - Dir["#{launcher}-*.gz"]).map { |file| File.extname(file) == '.tmp' ? 'tmp' : 'binary' }
+  end
+
   def count_files_in_zip(zip_file)
     output = `unzip -l #{zip_file}`
     # Count files (excluding directories and header/footer lines)
@@ -157,5 +170,54 @@ class TestBxfzip < Minitest::Test
 
     assert_equal 10_300, zip_entries.size
     assert_operator elapsed, :<, 5, "appending 300 files to a 10k-entry archive took #{elapsed.round(1)}s"
+  end
+
+  # Gravity Falls (franchise #43)
+  def test_first_runs_started_together_wait_for_the_binary
+    launcher = fresh_launcher
+    batch = write_batch('batch', pdf_files: ['waddles.pdf'])
+
+    runs = %w[dipper mabel soos wendy].map { |name|
+      Thread.new do
+        zip = File.join(@test_dir, "#{name}.zip")
+        output, status = Open3.capture2e(launcher, '-z', zip, '-p', batch)
+        [name, status.exitstatus, output, status.success? ? zip_entries(zip) : nil]
+      end
+    }.map(&:value)
+
+    assert_equal [
+      ['dipper', 0, '', ['pdf/waddles.pdf']],
+      ['mabel', 0, '', ['pdf/waddles.pdf']],
+      ['soos', 0, '', ['pdf/waddles.pdf']],
+      ['wendy', 0, '', ['pdf/waddles.pdf']]
+    ], runs
+    assert_equal ['binary'], unpacked_files(launcher)
+  end
+
+  # A run killed while it unpacks (a deploy, a full disk) must not leave a broken
+  # binary that every later run would exec: an empty one even exits 0.
+  def test_an_unpack_that_died_halfway_is_done_again
+    launcher = fresh_launcher
+    Dir["#{launcher}-*.gz"].each { |gz| File.write("#{gz.delete_suffix('.gz')}.tmp", 'half', perm: 0o755) }
+    batch = write_batch('batch', pdf_files: ['gideon.pdf'])
+
+    output, status = Open3.capture2e(launcher, '-z', @zip_file, '-p', batch)
+
+    assert_equal [0, '', ['pdf/gideon.pdf']], [status.exitstatus, output, zip_entries]
+    assert_equal 1, unpacked_files(launcher).count('binary')
+  end
+
+  def test_an_unpack_that_fails_leaves_no_binary_behind
+    launcher = fresh_launcher
+    Dir["#{launcher}-*.gz"].each do |gz|
+      truncated = File.binread(gz, 1_000_000)
+      File.delete(gz)
+      File.binwrite(gz, truncated)
+    end
+
+    _output, status = Open3.capture2e(launcher, '-z', @zip_file, '-p', write_batch('batch', pdf_files: ['bill_cipher.pdf']))
+
+    assert_equal [1, false], [status.exitstatus, File.exist?(@zip_file)]
+    assert_equal 0, unpacked_files(launcher).count('binary')
   end
 end

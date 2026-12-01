@@ -42,9 +42,19 @@ suffix = ENV['BXFZIP_SUFFIX'] unless ENV['BXFZIP_SUFFIX'].to_s.empty?
 
 binary = "#{__FILE__}-#{suffix}"
 
+# Unpacks once. The lock makes runs that start together wait for the first one,
+# and the rename only puts a complete binary in place. Unpacking straight into it
+# let another run exec a half-written file (Errno::ETXTBSY), and an unpack that
+# died left a broken binary for every later run.
 if File.exist?("#{binary}.gz") && !File.exist?(binary)
-  File.open binary, 'wb', 0o755 do |file|
-    Zlib::GzipReader.open("#{binary}.gz") { |gzip| file << gzip.read }
+  File.open "#{binary}.gz" do |lock|
+    lock.flock(File::LOCK_EX)
+    unless File.exist?(binary)
+      File.open "#{binary}.tmp", 'wb', 0o755 do |file|
+        Zlib::GzipReader.open("#{binary}.gz") { |gzip| file << gzip.read }
+      end
+      File.rename "#{binary}.tmp", binary
+    end
   end
 end
 
